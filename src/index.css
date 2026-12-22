@@ -1,0 +1,481 @@
+
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --os-accent: #2563eb;
+  --os-accent-hover: #1d4ed8;
+  --os-accent-soft: rgba(37, 99, 235, 0.14);
+  --os-accent-text: #ffffff;
+  --os-glass-bg: rgba(255, 255, 255, 0.78);
+  --os-glass-bg-strong: rgba(255, 255, 255, 0.9);
+  --os-glass-surface: rgba(248, 250, 252, 0.72);
+  --os-glass-border: rgba(15, 23, 42, 0.12);
+  --os-glass-highlight: rgba(255, 255, 255, 0.75);
+  --os-menubar-bg: rgba(255, 255, 255, 0.56);
+  --os-menubar-text: #0f172a;
+  --os-dock-bg: rgba(255, 255, 255, 0.52);
+  --os-dock-border: rgba(255, 255, 255, 0.65);
+  --os-widget-bg: rgba(255, 255, 255, 0.72);
+  --os-widget-border: rgba(255, 255, 255, 0.68);
+  --os-text: #0f172a;
+  --os-text-muted: #475569;
+  --os-text-subtle: #64748b;
+  --os-divider: rgba(15, 23, 42, 0.08);
+  --os-window-radius: 14px;
+  --os-glass-blur: 28px;
+  --os-shadow-window: 0 24px 60px -12px rgba(15, 23, 42, 0.24), 0 4px 16px rgba(15, 23, 42, 0.08);
+  --os-shadow-window-inactive: 0 12px 32px -12px rgba(15, 23, 42, 0.14);
+  --os-shadow-dock: 0 18px 44px -10px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --os-shadow-widget: 0 10px 30px -10px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --os-desktop-label-shadow: 0 1px 4px rgba(15, 23, 42, 0.45);
+}
+
+.dark {
+  --os-accent: #3b82f6;
+  --os-accent-hover: #60a5fa;
+  --os-accent-soft: rgba(59, 130, 246, 0.22);
+  --os-accent-text: #ffffff;
+  --os-glass-bg: rgba(20, 24, 32, 0.8);
+  --os-glass-bg-strong: rgba(24, 29, 38, 0.92);
+  --os-glass-surface: rgba(30, 36, 46, 0.68);
+  --os-glass-border: rgba(255, 255, 255, 0.12);
+  --os-glass-highlight: rgba(255, 255, 255, 0.09);
+  --os-menubar-bg: rgba(15, 19, 26, 0.46);
+  --os-menubar-text: rgba(248, 250, 252, 0.94);
+  --os-dock-bg: rgba(18, 22, 30, 0.56);
+  --os-dock-border: rgba(255, 255, 255, 0.16);
+  --os-widget-bg: rgba(20, 24, 32, 0.62);
+  --os-widget-border: rgba(255, 255, 255, 0.14);
+  --os-text: #f1f5f9;
+  --os-text-muted: #94a3b8;
+  --os-text-subtle: #64748b;
+  --os-divider: rgba(255, 255, 255, 0.09);
+  --os-shadow-window: 0 28px 70px -12px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --os-shadow-window-inactive: 0 14px 36px -12px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --os-shadow-dock: 0 20px 48px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --os-shadow-widget: 0 14px 34px -10px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --os-desktop-label-shadow: 0 1px 6px rgba(0, 0, 0, 0.75);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--os-text);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--os-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* =========================================
+   GLASS WINDOWS - CHROME FIX
+========================================= */
+
+.os-glass-window {
+  background: var(--os-glass-bg) !important;
+
+  -webkit-backdrop-filter:
+    blur(var(--os-glass-blur))
+    saturate(160%) !important;
+
+  backdrop-filter:
+    blur(var(--os-glass-blur))
+    saturate(160%) !important;
+
+  border: 1px solid var(--os-glass-border);
+  border-radius: var(--os-window-radius);
+  box-shadow: var(--os-shadow-window);
+}
+
+.os-glass-window-inactive {
+  box-shadow: var(--os-shadow-window-inactive);
+}
+
+/* =========================================
+   GLASS MENUBAR
+========================================= */
+
+.os-glass-menubar {
+  background-color: var(--os-menubar-bg);
+  color: var(--os-menubar-text);
+
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+
+  border-bottom: 1px solid var(--os-divider);
+}
+
+/* =========================================
+   GLASS DOCK
+========================================= */
+
+.os-glass-dock {
+  background-color: var(--os-dock-bg);
+
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+
+  border: 1px solid var(--os-dock-border);
+  box-shadow: var(--os-shadow-dock);
+}
+
+/* =========================================
+   GLASS WIDGET
+========================================= */
+
+.os-glass-widget {
+  background-color: var(--os-widget-bg);
+
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+
+  border: 1px solid var(--os-widget-border);
+  box-shadow: var(--os-shadow-widget);
+}
+
+/* =========================================
+   GLASS POPOVER
+========================================= */
+
+.os-glass-popover {
+  background-color: var(--os-glass-bg-strong);
+
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+
+  border: 1px solid var(--os-glass-border);
+  box-shadow: var(--os-shadow-window);
+}
+
+/* =========================================
+   BLUR FALLBACK
+========================================= */
+
+@supports not (backdrop-filter: blur(1px)) {
+  .os-glass-window,
+  .os-glass-menubar,
+  .os-glass-dock,
+  .os-glass-widget,
+  .os-glass-popover {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* =========================================
+   SCROLLBARS
+========================================= */
+
+.os-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.os-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.os-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+
+.os-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+/* =========================================
+   WINDOW ANIMATIONS
+========================================= */
+
+@keyframes os-window-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes os-window-close {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.88) translateY(12px);
+  }
+}
+
+@keyframes os-window-minimize {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.18) translateY(42vh);
+  }
+}
+
+@keyframes os-window-restore {
+  0% {
+    opacity: 0;
+    transform: scale(0.32) translateY(34vh);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes os-popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes os-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes os-modal-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+}
+
+@keyframes os-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes os-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes os-widget-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes os-dock-bounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-13px);
+  }
+  58% {
+    transform: translateY(-2px);
+  }
+  78% {
+    transform: translateY(-7px);
+  }
+}
+
+/* =========================================
+   ANIMATION CLASSES
+========================================= */
+
+.animate-os-window {
+  animation: os-window-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-os-window-close {
+  animation: os-window-close 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.animate-os-window-minimize {
+  animation: os-window-minimize 250ms cubic-bezier(0.4, 0, 0.85, 0.3) forwards;
+  pointer-events: none;
+  transform-origin: bottom center;
+}
+
+.animate-os-window-restore {
+  animation: os-window-restore 270ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: bottom center;
+}
+
+.animate-os-popover {
+  animation: os-popover-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-os-modal-in {
+  animation: os-modal-in 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-os-modal-out {
+  animation: os-modal-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.animate-os-backdrop-in {
+  animation: os-backdrop-in 180ms ease-out both;
+}
+
+.animate-os-backdrop-out {
+  animation: os-backdrop-out 160ms ease-in forwards;
+  pointer-events: none;
+}
+
+.animate-os-widget {
+  animation: os-widget-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-os-bounce {
+  animation: os-dock-bounce 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* =========================================
+   WINDOW BOUNDS TRANSITION
+========================================= */
+
+.os-window-bounds-transition {
+  transition:
+    left 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease;
+}
+
+/* =========================================
+   REDUCED MOTION
+========================================= */
+
+html.os-reduce-motion .animate-os-window,
+html.os-reduce-motion .animate-os-window-close,
+html.os-reduce-motion .animate-os-window-minimize,
+html.os-reduce-motion .animate-os-window-restore,
+html.os-reduce-motion .animate-os-popover,
+html.os-reduce-motion .animate-os-modal-in,
+html.os-reduce-motion .animate-os-modal-out,
+html.os-reduce-motion .animate-os-backdrop-in,
+html.os-reduce-motion .animate-os-backdrop-out,
+html.os-reduce-motion .animate-os-widget,
+html.os-reduce-motion .animate-os-bounce {
+  animation: none !important;
+}
+
+html.os-reduce-motion *,
+html.os-reduce-motion *::before,
+html.os-reduce-motion *::after {
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-os-window,
+  .animate-os-window-close,
+  .animate-os-window-minimize,
+  .animate-os-window-restore,
+  .animate-os-popover,
+  .animate-os-modal-in,
+  .animate-os-modal-out,
+  .animate-os-backdrop-in,
+  .animate-os-backdrop-out,
+  .animate-os-widget,
+  .animate-os-bounce {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* =========================================
+   EXTENSION COMPATIBILITY
+========================================= */
+
+grammarly-extension,
+grammarly-popups {
+  display: none !important;
+}
+
+/* Global Glass Backdrop Blur Fix */
+.os-glass-window,
+.os-glass-menubar,
+.os-glass-dock,
+.os-glass-widget,
+.os-glass-popover {
+  -webkit-backdrop-filter:
+    blur(var(--os-glass-blur)) saturate(160%) !important;
+
+  backdrop-filter:
+    blur(var(--os-glass-blur)) saturate(160%) !important;
+}

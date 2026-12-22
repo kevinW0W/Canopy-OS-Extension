@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Canopy — Desktop New Tab OS",
+  "version": "1.0.0",
+  "description": "Transform your Chrome new tab page into a serene macOS-like desktop with draggable windows, a dock, customizable widgets, web apps, and themes.",
+  "chrome_url_overrides": {
+    "newtab": "index.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage",
+    "geolocation",
+    "declarativeNetRequest",
+    "browsingData"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "16": "icon.svg",
+    "48": "icon.svg",
+    "128": "icon.svg"
+  },
+  "action": {
+    "default_title": "Open Canopy Desktop"
+  }
+}

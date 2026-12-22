@@ -1,0 +1,6 @@
+{
+  "name": "Canopy",
+  "description": "A macOS-inspired Chrome new tab desktop OS with draggable windows, a frosted dock, customizable widgets, installable web apps, and themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
