@@ -31,6 +31,7 @@ interface SpotlightProps {
   onLaunchWebApp: (app: InstalledWebApp) => void;
   onSelectTheme: (themeId: string) => void;
   onAddWidget: (type: WidgetType) => void;
+  onOpenUrl?: (url: string) => void;
 }
 
 interface ResultItem {
@@ -118,6 +119,7 @@ export function Spotlight({
   onLaunchWebApp,
   onSelectTheme,
   onAddWidget,
+  onOpenUrl,
 }: SpotlightProps) {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -156,7 +158,7 @@ export function Spotlight({
     }
 
     // Built-in apps
-    BUILT_IN_APPS.filter((a) => a.id !== 'browser').forEach((app) => {
+    BUILT_IN_APPS.forEach((app) => {
       if (!q || app.name.toLowerCase().includes(q) || app.description.toLowerCase().includes(q)) {
         list.push({
           id: `app-${app.id}`,
@@ -268,7 +270,12 @@ export function Spotlight({
           </div>
         ),
         action: () => {
-          window.open(engine.url(query.trim()), '_blank', 'noopener,noreferrer');
+          const url = engine.url(query.trim());
+          if (onOpenUrl) {
+            onOpenUrl(url);
+          } else {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          }
           onClose();
         },
       });
@@ -312,16 +319,20 @@ export function Spotlight({
 
   return (
     <div
-      className={`fixed inset-0 z-[1200] flex items-start justify-center bg-black/25 pt-[16vh] px-4 backdrop-blur-[2px] ${
-        exiting ? 'animate-os-backdrop-out' : 'animate-os-backdrop-in'
-      }`}
+      className="fixed inset-0 z-[1200] flex items-start justify-center pt-[16vh] px-4"
       onMouseDown={onClose}
     >
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 bg-black/25 backdrop-blur-[2px] ${
+          exiting ? 'animate-os-backdrop-out' : 'animate-os-backdrop-in'
+        }`}
+      />
       <div
         role="dialog"
         aria-label="Spotlight Search"
         onMouseDown={(e) => e.stopPropagation()}
-        className={`os-glass-popover w-full max-w-[580px] overflow-hidden rounded-2xl text-[var(--os-text)] ${
+        className={`os-glass-popover relative z-10 w-full max-w-[580px] overflow-hidden rounded-2xl text-[var(--os-text)] ${
           exiting ? 'animate-os-modal-out' : 'animate-os-modal-in'
         }`}
       >

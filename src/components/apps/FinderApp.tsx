@@ -29,6 +29,7 @@ interface FinderAppProps {
   onLaunchWebApp: (app: InstalledWebApp) => void;
   onSelectTheme: (id: string) => void;
   onOpenWidgetGallery: () => void;
+  onOpenUrl?: (url: string) => void;
 }
 
 type Section = 'apps' | 'widgets' | 'themes' | 'bookmarks';
@@ -44,6 +45,7 @@ export function FinderApp({
   onLaunchWebApp,
   onSelectTheme,
   onOpenWidgetGallery,
+  onOpenUrl,
 }: FinderAppProps) {
   const [section, setSection] = useState<Section>(
     (initialSection as Section) || 'apps'
@@ -102,7 +104,7 @@ export function FinderApp({
                 System Apps
               </h2>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
-                {BUILT_IN_APPS.filter((a) => a.id !== 'browser').map((app) => (
+                {BUILT_IN_APPS.map((app) => (
                   <button
                     key={app.id}
                     type="button"
@@ -249,6 +251,12 @@ export function FinderApp({
                   href={safeUrl(bm.url)}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (onOpenUrl && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                      e.preventDefault();
+                      onOpenUrl(safeUrl(bm.url));
+                    }
+                  }}
                   className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px] hover:bg-black/5 dark:hover:bg-white/6"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">

@@ -5,15 +5,28 @@ import {
   INITIAL_STATE,
   WIDGET_CATALOG,
 } from './data/catalog';
+import {
+  ICON_DIMS,
+  LayoutBounds,
+  LayoutRect,
+  MovableItem,
+  WIDGET_SIZE_DIMS,
+  findNearestFreePosition,
+  getWidgetRect,
+  reflowItemsPreferRight,
+  snapPositionToSiblings,
+} from './lib/layout';
 import { detectCurrentLocation } from './lib/location';
 import { prefersReducedMotion } from './lib/useAnimatedPresence';
 import {
   clearDesktopState,
   hydrateFromChromeStorage,
   loadDesktopStateSync,
+  safeUrl,
   saveDesktopState,
 } from './lib/storage';
 import {
+  BrowserTabSeed,
   BuiltInAppId,
   DesktopSettings,
   DesktopState,
@@ -63,8 +76,31 @@ export default function App() {
   const [widgetGalleryOpen, setWidgetGalleryOpen] = useState(false);
   const [isEditingWidgets, setIsEditingWidgets] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [iconContextMenu, setIconContextMenu] = useState<
+    | { kind: 'safari'; x: number; y: number }
+    | { kind: 'builtin'; appId: BuiltInAppId; label: string; x: number; y: number }
+    | { kind: 'webapp'; app: InstalledWebApp; x: number; y: number }
+    | null
+  >(null);
+  const [pendingTabMerges, setPendingTabMerges] = useState<
+    Record<string, BrowserTabSeed[]>
+  >({});
   const [wallpaperFailed, setWallpaperFailed] = useState(false);
+  const [dragPreviewMoves, setDragPreviewMoves] = useState<
+    Record<string, { x: number; y: number }>
+  >({});
+  const [viewport, setViewport] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
   const zCounter = useRef(10);
+
+  useEffect(() => {
+    const onResize = () =>
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Hydrate from chrome.storage.local when running as an actual extension
   useEffect(() => {
@@ -137,17 +173,20 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  // Dismiss desktop context menu
+  // Dismiss desktop & icon context menus
   useEffect(() => {
-    if (!contextMenu) return;
-    const close = () => setContextMenu(null);
+    if (!contextMenu && !iconContextMenu) return;
+    const close = () => {
+      setContextMenu(null);
+      setIconContextMenu(null);
+    };
     window.addEventListener('mousedown', close);
     window.addEventListener('keydown', close);
     return () => {
       window.removeEventListener('mousedown', close);
       window.removeEventListener('keydown', close);
     };
-  }, [contextMenu]);
+  }, [contextMenu, iconContextMenu]);
 
   const nextZ = () => {
     zCounter.current += 1;
@@ -282,6 +321,157 @@ export default function App() {
     []
   );
 
+  const openNewSafariWindow = useCallback(
+    (
+      initialUrl = '',
+      dropX?: number,
+      dropY?: number,
+      initialTabs?: BrowserTabSeed[]
+    ) => {
+      const meta = BUILT_IN_APPS.find((a) => a.id === 'browser');
+      if (!meta) return;
+      setWindows((prev) => {
+        const offset = (prev.length % 6) * 28;
+        const w = Math.min(meta.defaultSize.width, window.innerWidth - 36);
+        const h = Math.min(meta.defaultSize.height, window.innerHeight - 130);
+        const defaultX = Math.max(
+          20,
+          Math.round((window.innerWidth - w) / 2) + offset - 20
+        );
+        const defaultY = Math.max(
+          42,
+          Math.round((window.innerHeight - h - 70) / 2) + offset - 12
+        );
+        const x =
+          dropX !== undefined
+            ? Math.max(12, Math.min(window.innerWidth - w - 12, Math.round(dropX - 180)))
+            : defaultX;
+        const y =
+          dropY !== undefined
+            ? Math.max(36, Math.min(window.innerHeight - h - 82, Math.round(dropY - 24)))
+            : defaultY;
+        return [
+          ...prev,
+          {
+            id: `win-browser-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            appId: 'browser',
+            title: meta.name,
+            x,
+            y,
+            width: w,
+            height: h,
+            minWidth: meta.defaultSize.minWidth,
+            minHeight: meta.defaultSize.minHeight,
+            zIndex: nextZ(),
+            isMinimized: false,
+            isMaximized: false,
+            payload: { url: initialUrl, initialTabs },
+          },
+        ];
+      });
+    },
+    []
+  );
+
+  const windowsRef = useRef(windows);
+  windowsRef.current = windows;
+
+  const openUrlInSafari = useCallback(
+    (url: string) => {
+      const normalized = safeUrl(url);
+      if (!normalized) return;
+      const safariWins = windowsRef.current
+        .filter((w) => w.appId === 'browser')
+        .sort((a, b) => b.zIndex - a.zIndex);
+      const target = safariWins[0];
+      if (!target) {
+        openNewSafariWindow(normalized);
+        return;
+      }
+      const tabSeed: BrowserTabSeed = {
+        id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        history: [normalized],
+        historyIndex: 0,
+      };
+      setPendingTabMerges((prev) => ({
+        ...prev,
+        [target.id]: [...(prev[target.id] ?? []), tabSeed],
+      }));
+      setWindows((prev) =>
+        prev.map((w) =>
+          w.id === target.id
+            ? {
+                ...w,
+                zIndex: nextZ(),
+                ...(w.isMinimized ? { isMinimized: false, animState: 'restoring' as const } : {}),
+              }
+            : w
+        )
+      );
+    },
+    [openNewSafariWindow]
+  );
+
+  const openNewWebAppWindow = useCallback((app: InstalledWebApp) => {
+    setWindows((prev) => {
+      const offset = (prev.length % 6) * 28;
+      const width = Math.min(920, window.innerWidth - 40);
+      const height = Math.min(580, window.innerHeight - 130);
+      return [
+        ...prev,
+        {
+          id: `win-web-${app.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          appId: `webapp:${app.id}` as const,
+          title: app.name,
+          x: Math.max(20, Math.round((window.innerWidth - width) / 2) + offset),
+          y: Math.max(42, Math.round((window.innerHeight - height - 60) / 2) + offset),
+          width,
+          height,
+          minWidth: 460,
+          minHeight: 340,
+          zIndex: nextZ(),
+          isMinimized: false,
+          isMaximized: false,
+          payload: { url: app.url, name: app.name, webAppId: app.id },
+        },
+      ];
+    });
+  }, []);
+
+  const mergeTabIntoWindow = useCallback(
+    (
+      sourceWindowId: string,
+      targetWindowId: string,
+      tab: BrowserTabSeed,
+      shouldCloseSource: boolean
+    ) => {
+      setPendingTabMerges((prev) => ({
+        ...prev,
+        [targetWindowId]: [...(prev[targetWindowId] ?? []), tab],
+      }));
+      setWindows((prev) => {
+        const next = shouldCloseSource
+          ? prev.filter((w) => w.id !== sourceWindowId)
+          : prev;
+        return next.map((w) =>
+          w.id === targetWindowId
+            ? { ...w, isMinimized: false, zIndex: nextZ() }
+            : w
+        );
+      });
+    },
+    []
+  );
+
+  const consumeIncomingTabs = useCallback((winId: string) => {
+    setPendingTabMerges((prev) => {
+      if (!prev[winId]) return prev;
+      const next = { ...prev };
+      delete next[winId];
+      return next;
+    });
+  }, []);
+
   const focusWindow = useCallback((id: string) => {
     setWindows((prev) =>
       prev.map((w) => (w.id === id ? { ...w, zIndex: nextZ() } : w))
@@ -354,10 +544,20 @@ export default function App() {
     setWindows((prev) =>
       prev.map((w) => {
         if (w.id !== id) return w;
+        if (w.isFullScreen) {
+          // Switching from true full screen to normal maximized (with bar & Dock)
+          return {
+            ...w,
+            isFullScreen: false,
+            isMaximized: true,
+            zIndex: nextZ(),
+          };
+        }
         if (w.isMaximized && w.prevBounds) {
           return {
             ...w,
             isMaximized: false,
+            isFullScreen: false,
             ...w.prevBounds,
             prevBounds: undefined,
             zIndex: nextZ(),
@@ -366,7 +566,44 @@ export default function App() {
         return {
           ...w,
           isMaximized: true,
+          isFullScreen: false,
           prevBounds: { x: w.x, y: w.y, width: w.width, height: w.height },
+          zIndex: nextZ(),
+        };
+      })
+    );
+  }, []);
+
+  const toggleFullScreenWindow = useCallback((id: string) => {
+    setWindows((prev) =>
+      prev.map((w) => {
+        if (w.id !== id) return w;
+        if (w.isFullScreen) {
+          // Return to maximized (with bar & Dock) if it was maximized, else restore bounds
+          if (w.isMaximized) {
+            return { ...w, isFullScreen: false, zIndex: nextZ() };
+          }
+          if (w.prevBounds) {
+            return {
+              ...w,
+              isFullScreen: false,
+              isMaximized: false,
+              ...w.prevBounds,
+              prevBounds: undefined,
+              zIndex: nextZ(),
+            };
+          }
+          return { ...w, isFullScreen: false, zIndex: nextZ() };
+        }
+        return {
+          ...w,
+          isFullScreen: true,
+          prevBounds: w.prevBounds ?? {
+            x: w.x,
+            y: w.y,
+            width: w.width,
+            height: w.height,
+          },
           zIndex: nextZ(),
         };
       })
@@ -380,9 +617,19 @@ export default function App() {
   }, []);
 
   const resizeWindow = useCallback(
-    (id: string, width: number, height: number) => {
+    (id: string, width: number, height: number, x?: number, y?: number) => {
       setWindows((prev) =>
-        prev.map((w) => (w.id === id ? { ...w, width, height } : w))
+        prev.map((w) =>
+          w.id === id
+            ? {
+                ...w,
+                width,
+                height,
+                ...(x !== undefined ? { x } : {}),
+                ...(y !== undefined ? { y } : {}),
+              }
+            : w
+        )
       );
     },
     []
@@ -518,6 +765,28 @@ export default function App() {
       ...prev,
       settings: { ...prev.settings, ...patch },
     }));
+    if (typeof patch.ignoreIframeHeaders === 'boolean') {
+      const g = globalThis as unknown as {
+        chrome?: {
+          declarativeNetRequest?: {
+            updateEnabledRulesets?: (opts: {
+              enableRulesetIds?: string[];
+              disableRulesetIds?: string[];
+            }) => Promise<void>;
+          };
+        };
+      };
+      const dnr = g.chrome?.declarativeNetRequest;
+      if (dnr?.updateEnabledRulesets) {
+        dnr
+          .updateEnabledRulesets(
+            patch.ignoreIframeHeaders
+              ? { enableRulesetIds: ['ignore_iframe_headers'] }
+              : { disableRulesetIds: ['ignore_iframe_headers'] }
+          )
+          .catch(() => {});
+      }
+    }
   };
 
   const applyLocation = useCallback(
@@ -643,9 +912,42 @@ export default function App() {
     const meta = WIDGET_CATALOG.find((c) => c.type === type);
     if (!meta) return;
     setState((prev) => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const dims = WIDGET_SIZE_DIMS[meta.defaultSize];
       const idx = prev.widgets.length;
-      const x = Math.min(window.innerWidth - 270, 32 + (idx % 3) * 260);
-      const y = Math.min(window.innerHeight - 220, 52 + Math.floor(idx / 3) * 184);
+      const idealX = 32 + (idx % 3) * 260;
+      const idealY = 52 + Math.floor(idx / 3) * 184;
+      const widgetObstacles = prev.widgets.map((w) => getWidgetRect(w));
+      const iconObstacles: LayoutRect[] = prev.settings.showDesktopIcons
+        ? [
+            'builtin:browser',
+            'builtin:appstore',
+            'builtin:themes',
+            ...prev.installedApps.filter((a) => a.showOnDesktop).map((a) => `webapp:${a.id}`),
+          ].map((iconId, iconIdx) => {
+            const p = prev.desktopIconPositions?.[iconId] ?? {
+              x: Math.max(8, vw - 100),
+              y: 48 + iconIdx * 96,
+            };
+            return { x: p.x, y: p.y, w: ICON_DIMS.w, h: ICON_DIMS.h };
+          })
+        : [];
+      const pos = findNearestFreePosition(
+        idealX,
+        idealY,
+        dims.w,
+        dims.h,
+        [...widgetObstacles, ...iconObstacles],
+        {
+          minX: 12,
+          minY: 38,
+          maxX: Math.max(12, vw - dims.w - 12),
+          maxY: Math.max(38, vh - dims.h - 84),
+        },
+        12,
+        prev.settings.snapWidgetsToGrid
+      );
       return {
         ...prev,
         widgets: [
@@ -654,8 +956,8 @@ export default function App() {
             id: `w-${type}-${Date.now()}`,
             type,
             title: meta.name,
-            x,
-            y,
+            x: pos.x,
+            y: pos.y,
             size: meta.defaultSize,
             config:
               type === 'clock'
@@ -712,6 +1014,295 @@ export default function App() {
 
   const desktopWebApps = state.installedApps.filter((a) => a.showOnDesktop);
 
+  const desktopIconMeta = useMemo(
+    () => [
+      { id: 'builtin:browser', label: 'Safari' },
+      { id: 'builtin:appstore', label: 'App Store' },
+      { id: 'builtin:themes', label: 'Themes' },
+      ...desktopWebApps.map((app) => ({ id: `webapp:${app.id}`, label: app.name })),
+    ],
+    [desktopWebApps]
+  );
+
+  // Resolve non-overlapping desktop icon positions against all widgets and sibling icons
+  const resolvedIconPositions = useMemo(() => {
+    const bounds = {
+      minX: 8,
+      minY: 36,
+      maxX: Math.max(8, viewport.width - ICON_DIMS.w - 8),
+      maxY: Math.max(36, viewport.height - 104),
+    };
+    const widgetRects = state.widgets.map((w) => getWidgetRect(w));
+    const placedIcons: LayoutRect[] = [];
+    const map: Record<string, { x: number; y: number }> = {};
+
+    desktopIconMeta.forEach((item, idx) => {
+      const defaultX = Math.max(8, viewport.width - 100);
+      const defaultY = 48 + idx * 96;
+      const saved = state.desktopIconPositions?.[item.id];
+      const desiredX = saved ? saved.x : defaultX;
+      const desiredY = saved ? saved.y : defaultY;
+      const resolved = findNearestFreePosition(
+        desiredX,
+        desiredY,
+        ICON_DIMS.w,
+        ICON_DIMS.h,
+        [...widgetRects, ...placedIcons],
+        bounds,
+        0,
+        false
+      );
+      map[item.id] = resolved;
+      placedIcons.push({ x: resolved.x, y: resolved.y, w: ICON_DIMS.w, h: ICON_DIMS.h });
+    });
+
+    return map;
+  }, [desktopIconMeta, state.desktopIconPositions, state.widgets, viewport]);
+
+  const getAllMovableItems = (
+    prev: DesktopState,
+    vw: number,
+    excludeId: string
+  ): { items: MovableItem[]; iconDefaultMap: Record<string, { x: number; y: number }> } => {
+    const items: MovableItem[] = [];
+    const iconDefaultMap: Record<string, { x: number; y: number }> = {};
+
+    for (const w of prev.widgets) {
+      if (w.id === excludeId) continue;
+      const r = getWidgetRect(w);
+      items.push({ id: w.id, x: r.x, y: r.y, w: r.w, h: r.h, kind: 'widget' });
+    }
+
+    if (prev.settings.showDesktopIcons) {
+      const iconIds = [
+        'builtin:browser',
+        'builtin:appstore',
+        'builtin:themes',
+        ...prev.installedApps.filter((a) => a.showOnDesktop).map((a) => `webapp:${a.id}`),
+      ];
+      iconIds.forEach((iconId, idx) => {
+        const fallback = { x: Math.max(8, vw - 100), y: 48 + idx * 96 };
+        iconDefaultMap[iconId] = fallback;
+        if (iconId === excludeId) return;
+        const p = prev.desktopIconPositions?.[iconId] ?? fallback;
+        items.push({ id: iconId, x: p.x, y: p.y, w: ICON_DIMS.w, h: ICON_DIMS.h, kind: 'icon' });
+      });
+    }
+
+    return { items, iconDefaultMap };
+  };
+
+  const applyReflowMoves = (
+    prev: DesktopState,
+    moved: Record<string, { x: number; y: number }>,
+    nextWidgets: DesktopState['widgets'],
+    nextIcons: Record<string, { x: number; y: number }>
+  ): DesktopState => {
+    const finalWidgets = nextWidgets.map((w) =>
+      moved[w.id] ? { ...w, x: moved[w.id].x, y: moved[w.id].y } : w
+    );
+    const finalIcons = { ...nextIcons };
+    for (const [key, pos] of Object.entries(moved)) {
+      if (key.startsWith('builtin:') || key.startsWith('webapp:')) {
+        finalIcons[key] = pos;
+      }
+    }
+    return {
+      ...prev,
+      widgets: finalWidgets,
+      desktopIconPositions: finalIcons,
+    };
+  };
+
+  const sameMoveMap = (
+    a: Record<string, { x: number; y: number }>,
+    b: Record<string, { x: number; y: number }>
+  ): boolean => {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    for (const k of keysA) {
+      if (!b[k] || a[k].x !== b[k].x || a[k].y !== b[k].y) return false;
+    }
+    return true;
+  };
+
+  const previewReflow = (
+    id: string,
+    kind: 'widget' | 'icon',
+    rawX: number,
+    rawY: number,
+    originXOverride?: number,
+    originYOverride?: number
+  ): { x: number; y: number } => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let w = ICON_DIMS.w;
+    let h = ICON_DIMS.h;
+    let originX = originXOverride ?? rawX;
+    let originY = originYOverride ?? rawY;
+    let bounds: LayoutBounds;
+
+    if (kind === 'widget') {
+      const self = state.widgets.find((item) => item.id === id);
+      if (!self) return { x: rawX, y: rawY };
+      originX = originXOverride ?? self.x;
+      originY = originYOverride ?? self.y;
+      const r = getWidgetRect(self);
+      w = r.w;
+      h = r.h;
+      bounds = {
+        minX: 12,
+        minY: 38,
+        maxX: Math.max(12, vw - w - 12),
+        maxY: Math.max(38, vh - h - 84),
+      };
+    } else {
+      originX =
+        originXOverride ??
+        state.desktopIconPositions?.[id]?.x ??
+        resolvedIconPositions[id]?.x ??
+        Math.max(8, vw - 100);
+      originY =
+        originYOverride ??
+        state.desktopIconPositions?.[id]?.y ??
+        resolvedIconPositions[id]?.y ??
+        48;
+      bounds = {
+        minX: 8,
+        minY: 36,
+        maxX: Math.max(8, vw - w - 8),
+        maxY: Math.max(36, vh - 104),
+      };
+    }
+
+    const { items } = getAllMovableItems(state, vw, id);
+    const snapTargets: LayoutRect[] = items
+      .filter((item) => item.kind === kind)
+      .map((item) => ({ x: item.x, y: item.y, w: item.w, h: item.h }));
+
+    const snapped = snapPositionToSiblings(
+      rawX,
+      rawY,
+      w,
+      h,
+      originX,
+      originY,
+      snapTargets,
+      bounds,
+      state.settings.snapWidgetsToGrid,
+      kind === 'widget' ? 12 : 8,
+      12
+    );
+
+    const anchor: LayoutRect = { x: snapped.x, y: snapped.y, w, h };
+    const pushDir: 'left' | 'right' = snapped.x > originX ? 'left' : 'right';
+    const moved = reflowItemsPreferRight(
+      anchor,
+      items,
+      vw,
+      vh,
+      state.settings.snapWidgetsToGrid,
+      pushDir
+    );
+    setDragPreviewMoves((prev) => (sameMoveMap(prev, moved) ? prev : moved));
+    return { x: snapped.x, y: snapped.y };
+  };
+
+  const clearDragPreview = () => {
+    setDragPreviewMoves((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+  };
+
+  const moveWidgetSafely = (id: string, targetX: number, targetY: number) => {
+    clearDragPreview();
+    setState((prev) => {
+      const self = prev.widgets.find((w) => w.id === id);
+      if (!self) return prev;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const selfRect = getWidgetRect(self);
+      const x = Math.max(12, Math.min(Math.max(12, vw - selfRect.w - 12), targetX));
+      const y = Math.max(38, Math.min(Math.max(38, vh - selfRect.h - 84), targetY));
+      const anchor: LayoutRect = { x, y, w: selfRect.w, h: selfRect.h };
+      const pushDir: 'left' | 'right' = x > self.x ? 'left' : 'right';
+      const { items } = getAllMovableItems(prev, vw, id);
+      const moved = reflowItemsPreferRight(
+        anchor,
+        items,
+        vw,
+        vh,
+        prev.settings.snapWidgetsToGrid,
+        pushDir
+      );
+      const nextWidgets = prev.widgets.map((w) =>
+        w.id === id ? { ...w, x, y } : w
+      );
+      return applyReflowMoves(prev, moved, nextWidgets, prev.desktopIconPositions ?? {});
+    });
+  };
+
+  const updateWidgetSafely = (
+    id: string,
+    patch: Partial<DesktopState['widgets'][number]>
+  ) => {
+    setState((prev) => {
+      const self = prev.widgets.find((w) => w.id === id);
+      if (!self) return prev;
+      const updated = { ...self, ...patch };
+      const nextWidgets = prev.widgets.map((w) => (w.id === id ? updated : w));
+
+      if (patch.size && patch.size !== self.size) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const rect = getWidgetRect(updated, patch.size);
+        const clampedX = Math.max(12, Math.min(Math.max(12, vw - rect.w - 12), updated.x));
+        const clampedY = Math.max(38, Math.min(Math.max(38, vh - rect.h - 84), updated.y));
+        const anchor: LayoutRect = { x: clampedX, y: clampedY, w: rect.w, h: rect.h };
+        const { items } = getAllMovableItems(prev, vw, id);
+        const moved = reflowItemsPreferRight(
+          anchor,
+          items,
+          vw,
+          vh,
+          prev.settings.snapWidgetsToGrid
+        );
+        const placedWidgets = nextWidgets.map((w) =>
+          w.id === id ? { ...updated, x: clampedX, y: clampedY } : w
+        );
+        return applyReflowMoves(prev, moved, placedWidgets, prev.desktopIconPositions ?? {});
+      }
+
+      return { ...prev, widgets: nextWidgets };
+    });
+  };
+
+  const moveDesktopIconSafely = (id: string, targetX: number, targetY: number) => {
+    clearDragPreview();
+    setState((prev) => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const x = Math.max(8, Math.min(Math.max(8, vw - ICON_DIMS.w - 8), targetX));
+      const y = Math.max(36, Math.min(Math.max(36, vh - 104), targetY));
+      const originX = prev.desktopIconPositions?.[id]?.x ?? Math.max(8, vw - 100);
+      const pushDir: 'left' | 'right' = x > originX ? 'left' : 'right';
+      const anchor: LayoutRect = { x, y, w: ICON_DIMS.w, h: ICON_DIMS.h };
+      const { items } = getAllMovableItems(prev, vw, id);
+      const moved = reflowItemsPreferRight(
+        anchor,
+        items,
+        vw,
+        vh,
+        prev.settings.snapWidgetsToGrid,
+        pushDir
+      );
+      const nextIcons = {
+        ...(prev.desktopIconPositions ?? {}),
+        [id]: { x, y },
+      };
+      return applyReflowMoves(prev, moved, prev.widgets, nextIcons);
+    });
+  };
+
   const isImageWallpaper =
     activeTheme.wallpaper.startsWith('/') ||
     activeTheme.wallpaper.startsWith('http') ||
@@ -729,10 +1320,14 @@ export default function App() {
             : '#0f172a',
       }}
       onContextMenu={(e) => {
-        if ((e.target as HTMLElement).closest('[role="dialog"], header, nav')) {
+        const target = e.target as HTMLElement;
+        if (target.closest('input, textarea, [contenteditable="true"]')) {
           return;
         }
         e.preventDefault();
+        if (target.closest('[role="dialog"], header, nav')) {
+          return;
+        }
         setContextMenu({
           x: Math.min(e.clientX, window.innerWidth - 210),
           y: Math.min(e.clientY, window.innerHeight - 280),
@@ -752,10 +1347,24 @@ export default function App() {
         <img
           src={activeTheme.wallpaper}
           alt={activeTheme.name}
+          draggable={false}
           referrerPolicy="no-referrer"
           onError={() => setWallpaperFailed(true)}
-          style={{ filter: `brightness(${state.settings.brightness ?? 1})` }}
-          className="pointer-events-none fixed inset-0 h-full w-full object-cover transition-[filter] duration-150"
+          style={
+            (state.settings.brightness ?? 1) > 1
+              ? { filter: `brightness(${state.settings.brightness})` }
+              : undefined
+          }
+          className="pointer-events-none fixed inset-0 h-full w-full object-cover"
+        />
+      )}
+
+      {/* Lightweight dimming layer avoids running a CSS filter pass under backdrop-filter surfaces */}
+      {(state.settings.brightness ?? 1) < 1 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 bg-black transition-opacity duration-150"
+          style={{ opacity: Math.max(0, 1 - (state.settings.brightness ?? 1)) }}
         />
       )}
 
@@ -789,14 +1398,40 @@ export default function App() {
         onArrangeWindows={arrangeWindows}
         onOpenWidgetGallery={() => setWidgetGalleryOpen(true)}
         onResetDesktop={resetDesktop}
+        tasks={state.tasks}
+        onAddTask={(text) =>
+          setState((prev) => ({
+            ...prev,
+            tasks: [...prev.tasks, { id: `t-${Date.now()}`, text, done: false }],
+          }))
+        }
+        onToggleTask={(id) =>
+          setState((prev) => ({
+            ...prev,
+            tasks: prev.tasks.map((t) =>
+              t.id === id ? { ...t, done: !t.done } : t
+            ),
+          }))
+        }
+        onDeleteTask={(id) =>
+          setState((prev) => ({
+            ...prev,
+            tasks: prev.tasks.filter((t) => t.id !== id),
+          }))
+        }
       />
 
       {/* Desktop Widgets */}
       <div className="fixed inset-0 z-[10] pointer-events-none">
-        {state.widgets.map((widget) => (
+        {state.widgets.map((widget) => {
+          const preview = dragPreviewMoves[widget.id];
+          const displayWidget = preview
+            ? { ...widget, x: preview.x, y: preview.y }
+            : widget;
+          return (
           <div key={widget.id} className="pointer-events-auto">
             <DesktopWidgetCard
-              widget={widget}
+              widget={displayWidget}
               isEditing={isEditingWidgets}
               snapToGrid={state.settings.snapWidgetsToGrid}
               use24HourClock={state.settings.use24HourClock}
@@ -804,22 +1439,12 @@ export default function App() {
               searchEngine={state.settings.searchEngine}
               tasks={state.tasks}
               bookmarks={state.bookmarks}
-              onMove={(id, x, y) =>
-                setState((prev) => ({
-                  ...prev,
-                  widgets: prev.widgets.map((w) =>
-                    w.id === id ? { ...w, x, y } : w
-                  ),
-                }))
+              onMove={moveWidgetSafely}
+              onDragPreview={(id, nx, ny, ox, oy) =>
+                previewReflow(id, 'widget', nx, ny, ox, oy)
               }
-              onUpdateWidget={(id, patch) =>
-                setState((prev) => ({
-                  ...prev,
-                  widgets: prev.widgets.map((w) =>
-                    w.id === id ? { ...w, ...patch } : w
-                  ),
-                }))
-              }
+              onDragCancel={clearDragPreview}
+              onUpdateWidget={updateWidgetSafely}
               onRemoveWidget={(id) =>
                 setState((prev) => ({
                   ...prev,
@@ -864,38 +1489,111 @@ export default function App() {
                   bookmarks: prev.bookmarks.filter((b) => b.id !== id),
                 }))
               }
+              onOpenUrl={openUrlInSafari}
               onApplyLocation={applyLocation}
             />
           </div>
-        ))}
+          );
+        })}
       </div>
 
-      {/* Desktop icons (right rail) */}
-      {state.settings.showDesktopIcons && (
-        <div className="fixed top-12 right-5 z-[5] flex flex-col items-center gap-4">
-          <DesktopShortcut
-            label="App Store"
-            isDark={activeTheme.mode === 'dark'}
-            icon={<BuiltInAppIcon appId="appstore" size={50} />}
-            onOpen={() => launchBuiltIn('appstore')}
-          />
-          <DesktopShortcut
-            label="Themes"
-            isDark={activeTheme.mode === 'dark'}
-            icon={<BuiltInAppIcon appId="themes" size={50} />}
-            onOpen={() => launchBuiltIn('themes')}
-          />
-          {desktopWebApps.map((app) => (
+      {/* Desktop icons (default right rail, freely draggable) */}
+      {state.settings.showDesktopIcons &&
+        [
+          {
+            id: 'builtin:browser',
+            label: 'Safari',
+            icon: <BuiltInAppIcon appId="browser" size={50} />,
+            onOpen: () => launchBuiltIn('browser'),
+            onContextMenu: (e: React.MouseEvent) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu(null);
+              setIconContextMenu({
+                kind: 'safari',
+                x: Math.min(e.clientX, window.innerWidth - 210),
+                y: Math.min(e.clientY, window.innerHeight - 130),
+              });
+            },
+          },
+          {
+            id: 'builtin:appstore',
+            label: 'App Store',
+            icon: <BuiltInAppIcon appId="appstore" size={50} />,
+            onOpen: () => launchBuiltIn('appstore'),
+            onContextMenu: (e: React.MouseEvent) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu(null);
+              setIconContextMenu({
+                kind: 'builtin',
+                appId: 'appstore',
+                label: 'App Store',
+                x: Math.min(e.clientX, window.innerWidth - 210),
+                y: Math.min(e.clientY, window.innerHeight - 110),
+              });
+            },
+          },
+          {
+            id: 'builtin:themes',
+            label: 'Themes',
+            icon: <BuiltInAppIcon appId="themes" size={50} />,
+            onOpen: () => launchBuiltIn('themes'),
+            onContextMenu: (e: React.MouseEvent) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu(null);
+              setIconContextMenu({
+                kind: 'builtin',
+                appId: 'themes',
+                label: 'Themes',
+                x: Math.min(e.clientX, window.innerWidth - 210),
+                y: Math.min(e.clientY, window.innerHeight - 110),
+              });
+            },
+          },
+          ...desktopWebApps.map((app) => ({
+            id: `webapp:${app.id}`,
+            label: app.name,
+            icon: <WebAppIcon app={app} size={50} />,
+            onOpen: () => launchWebApp(app),
+            onContextMenu: (e: React.MouseEvent) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu(null);
+              setIconContextMenu({
+                kind: 'webapp',
+                app,
+                x: Math.min(e.clientX, window.innerWidth - 215),
+                y: Math.min(e.clientY, window.innerHeight - 230),
+              });
+            },
+          })),
+        ].map((item, idx) => {
+          const fallbackX = Math.max(8, viewport.width - 100);
+          const fallbackY = 48 + idx * 96;
+          const basePos = resolvedIconPositions[item.id] ?? { x: fallbackX, y: fallbackY };
+          const pos = dragPreviewMoves[item.id] ?? basePos;
+          return (
             <DesktopShortcut
-              key={app.id}
-              label={app.name}
+              key={item.id}
+              label={item.label}
               isDark={activeTheme.mode === 'dark'}
-              icon={<WebAppIcon app={app} size={50} />}
-              onOpen={() => launchWebApp(app)}
+              icon={item.icon}
+              x={pos.x}
+              y={pos.y}
+              viewport={viewport}
+              snapToGrid={state.settings.snapWidgetsToGrid}
+              onMove={(nx, ny) => moveDesktopIconSafely(item.id, nx, ny)}
+              onDragPreview={(nx, ny, ox, oy) =>
+                previewReflow(item.id, 'icon', nx, ny, ox, oy)
+              }
+              onDragCancel={clearDragPreview}
+              onContextMenu={item.onContextMenu}
+              onOpen={item.onOpen}
             />
-          ))}
-        </div>
-      )}
+          );
+        })}
 
       {/* Draggable windows */}
       {windows.map((win) => (
@@ -908,6 +1606,7 @@ export default function App() {
           onClose={closeWindow}
           onMinimize={minimizeWindow}
           onToggleMaximize={toggleMaximizeWindow}
+          onToggleFullScreen={toggleFullScreenWindow}
           onSnapWindow={snapWindow}
           onMove={moveWindow}
           onResize={resizeWindow}
@@ -924,6 +1623,7 @@ export default function App() {
               onLaunchWebApp={launchWebApp}
               onSelectTheme={selectTheme}
               onOpenWidgetGallery={() => setWidgetGalleryOpen(true)}
+              onOpenUrl={openUrlInSafari}
             />
           )}
 
@@ -1020,12 +1720,85 @@ export default function App() {
             />
           )}
 
+          {win.appId === 'browser' && (
+            <WebViewerApp
+              windowId={win.id}
+              mode="browser"
+              initialUrl={win.payload?.url ?? ''}
+              initialTabs={win.payload?.initialTabs}
+              incomingTabs={pendingTabMerges[win.id]}
+              onConsumeIncomingTabs={() => consumeIncomingTabs(win.id)}
+              title="Safari"
+              searchEngine={state.settings.searchEngine}
+              bookmarks={state.bookmarks}
+              installedApps={state.installedApps}
+              isFullScreen={Boolean(win.isFullScreen)}
+              onToggleFullScreen={() => toggleFullScreenWindow(win.id)}
+              onDetachTab={(tab, clientX, clientY) =>
+                openNewSafariWindow('', clientX, clientY, [tab])
+              }
+              onMergeTabIntoWindow={(targetWinId, tab, shouldCloseSource) =>
+                mergeTabIntoWindow(win.id, targetWinId, tab, shouldCloseSource)
+              }
+              onAddBookmark={(title, url) =>
+                setState((prev) => ({
+                  ...prev,
+                  bookmarks: [
+                    ...prev.bookmarks,
+                    { id: `b-${Date.now()}`, title, url, color: '#2563eb' },
+                  ],
+                }))
+              }
+              onDeleteBookmark={(id) =>
+                setState((prev) => ({
+                  ...prev,
+                  bookmarks: prev.bookmarks.filter((b) => b.id !== id),
+                }))
+              }
+              onReorderBookmarks={(nextBookmarks) =>
+                setState((prev) => ({
+                  ...prev,
+                  bookmarks: nextBookmarks,
+                }))
+              }
+              onReorderInstalledApps={(nextApps) =>
+                setState((prev) => ({
+                  ...prev,
+                  installedApps: nextApps,
+                }))
+              }
+            />
+          )}
+
           {typeof win.appId === 'string' &&
             win.appId.startsWith('webapp:') &&
             win.payload?.url && (
               <WebViewerApp
+                windowId={win.id}
+                mode="webapp"
                 initialUrl={win.payload.url}
                 title={win.payload.name ?? win.title}
+                searchEngine={state.settings.searchEngine}
+                bookmarks={state.bookmarks}
+                installedApps={state.installedApps}
+                isFullScreen={Boolean(win.isFullScreen)}
+                onToggleFullScreen={() => toggleFullScreenWindow(win.id)}
+                onAddBookmark={(title, url) =>
+                  setState((prev) => ({
+                    ...prev,
+                    bookmarks: [
+                      ...prev.bookmarks,
+                      { id: `b-${Date.now()}`, title, url, color: '#2563eb' },
+                    ],
+                  }))
+                }
+                onDeleteBookmark={(id) =>
+                  setState((prev) => ({
+                    ...prev,
+                    bookmarks: prev.bookmarks.filter((b) => b.id !== id),
+                  }))
+                }
+                onOpenInSafari={openUrlInSafari}
               />
             )}
         </WindowFrame>
@@ -1039,6 +1812,9 @@ export default function App() {
         autoHide={state.settings.dockAutoHide}
         onLaunchBuiltIn={launchBuiltIn}
         onLaunchWebApp={launchWebApp}
+        onOpenNewSafariWindow={() => openNewSafariWindow('')}
+        onOpenNewWebAppWindow={openNewWebAppWindow}
+        onOpenInSafari={(url) => openNewSafariWindow(url)}
         onUpdateWebApp={updateWebApp}
         onUninstallWebApp={uninstallWebApp}
         onOpenWidgetGallery={() => setWidgetGalleryOpen(true)}
@@ -1056,6 +1832,7 @@ export default function App() {
         onLaunchWebApp={launchWebApp}
         onSelectTheme={selectTheme}
         onAddWidget={addWidget}
+        onOpenUrl={openUrlInSafari}
       />
 
       {/* Widget Gallery */}
@@ -1137,6 +1914,15 @@ export default function App() {
               setContextMenu(null);
             }}
           />
+          {Object.keys(state.desktopIconPositions ?? {}).length > 0 && (
+            <CtxItem
+              label="Reset Icon Positions"
+              onClick={() => {
+                setState((prev) => ({ ...prev, desktopIconPositions: {} }));
+                setContextMenu(null);
+              }}
+            />
+          )}
           <div className="my-1 h-px bg-[var(--os-divider)]" />
           <CtxItem
             label="Change Wallpaper…"
@@ -1190,6 +1976,109 @@ export default function App() {
           />
         </div>
       )}
+
+      {/* Desktop App Icon context menu */}
+      {iconContextMenu && (
+        <div
+          className="os-glass-popover animate-os-popover fixed z-[1100] w-52 rounded-lg p-1.5 text-[12.5px] text-[var(--os-text)]"
+          style={{ left: iconContextMenu.x, top: iconContextMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div className="px-2.5 py-1 text-[11px] font-semibold text-[var(--os-text-muted)] truncate">
+            {iconContextMenu.kind === 'safari'
+              ? 'Safari'
+              : iconContextMenu.kind === 'builtin'
+              ? iconContextMenu.label
+              : iconContextMenu.app.name}
+          </div>
+          <div className="my-1 h-px bg-[var(--os-divider)]" />
+
+          {iconContextMenu.kind === 'safari' && (
+            <>
+              <CtxItem
+                label="Open"
+                onClick={() => {
+                  launchBuiltIn('browser');
+                  setIconContextMenu(null);
+                }}
+              />
+              <CtxItem
+                label="New Safari Window"
+                onClick={() => {
+                  openNewSafariWindow('');
+                  setIconContextMenu(null);
+                }}
+              />
+            </>
+          )}
+
+          {iconContextMenu.kind === 'builtin' && (
+            <CtxItem
+              label="Open"
+              onClick={() => {
+                launchBuiltIn(iconContextMenu.appId);
+                setIconContextMenu(null);
+              }}
+            />
+          )}
+
+          {iconContextMenu.kind === 'webapp' && (
+            <>
+              <CtxItem
+                label="Open"
+                onClick={() => {
+                  launchWebApp(iconContextMenu.app, false);
+                  setIconContextMenu(null);
+                }}
+              />
+              <CtxItem
+                label="Open in New Window"
+                onClick={() => {
+                  openNewWebAppWindow(iconContextMenu.app);
+                  setIconContextMenu(null);
+                }}
+              />
+              <CtxItem
+                label="Open in Safari"
+                onClick={() => {
+                  openNewSafariWindow(iconContextMenu.app.url);
+                  setIconContextMenu(null);
+                }}
+              />
+              <CtxItem
+                label="Open in Chrome Tab"
+                onClick={() => {
+                  launchWebApp(iconContextMenu.app, true);
+                  setIconContextMenu(null);
+                }}
+              />
+              <div className="my-1 h-px bg-[var(--os-divider)]" />
+              <CtxItem
+                label={
+                  iconContextMenu.app.pinnedToDock
+                    ? 'Remove from Dock'
+                    : 'Pin to Dock'
+                }
+                onClick={() => {
+                  updateWebApp(iconContextMenu.app.id, {
+                    pinnedToDock: !iconContextMenu.app.pinnedToDock,
+                  });
+                  setIconContextMenu(null);
+                }}
+              />
+              <CtxItem
+                label="Hide from Desktop"
+                onClick={() => {
+                  updateWebApp(iconContextMenu.app.id, {
+                    showOnDesktop: false,
+                  });
+                  setIconContextMenu(null);
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1198,20 +2087,144 @@ function DesktopShortcut({
   label,
   icon,
   isDark,
+  x,
+  y,
+  viewport,
+  snapToGrid,
+  onMove,
+  onDragPreview,
+  onDragCancel,
+  onContextMenu,
   onOpen,
 }: {
   label: string;
   icon: React.ReactNode;
   isDark: boolean;
+  x: number;
+  y: number;
+  viewport: { width: number; height: number };
+  snapToGrid: boolean;
+  onMove: (x: number, y: number) => void;
+  onDragPreview?: (
+    x: number,
+    y: number,
+    originX: number,
+    originY: number
+  ) => { x: number; y: number } | void;
+  onDragCancel?: () => void;
+  onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onOpen: () => void;
 }) {
+  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  } | null>(null);
+  const isDragging = dragPos !== null;
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: x,
+      originY: y,
+      lastX: x,
+      lastY: y,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    const rawX = Math.max(
+      8,
+      Math.min(Math.max(8, viewport.width - 88), drag.originX + dx)
+    );
+    const rawY = Math.max(
+      36,
+      Math.min(Math.max(36, viewport.height - 104), drag.originY + dy)
+    );
+    const snapped = onDragPreview
+      ? onDragPreview(rawX, rawY, drag.originX, drag.originY)
+      : undefined;
+    let nextX = snapped ? snapped.x : snapToGrid ? Math.round(rawX / 16) * 16 : rawX;
+    let nextY = snapped ? snapped.y : snapToGrid ? Math.round(rawY / 16) * 16 : rawY;
+    nextX = Math.max(8, Math.min(Math.max(8, viewport.width - 88), nextX));
+    nextY = Math.max(36, Math.min(Math.max(36, viewport.height - 104), nextY));
+    drag.lastX = nextX;
+    drag.lastY = nextY;
+    setDragPos({ x: nextX, y: nextY });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if already released
+    }
+    const wasDrag = drag.moved;
+    const finalX = drag.lastX;
+    const finalY = drag.lastY;
+    dragRef.current = null;
+    setDragPos(null);
+    if (wasDrag) {
+      onMove(finalX, finalY);
+    } else {
+      onDragCancel?.();
+      onOpen();
+    }
+  };
+
   return (
     <button
       type="button"
-      onClick={onOpen}
-      className="group flex w-20 flex-col items-center gap-1.5 rounded-xl p-1.5 transition-transform active:scale-95"
+      draggable={false}
+      onDragStart={(e) => e.preventDefault()}
+      onContextMenu={onContextMenu}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={(e) => {
+        if (dragRef.current?.pointerId === e.pointerId) {
+          dragRef.current = null;
+          setDragPos(null);
+          onDragCancel?.();
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      style={{ left: dragPos ? dragPos.x : x, top: dragPos ? dragPos.y : y }}
+      className={`group fixed flex w-20 flex-col items-center gap-1.5 rounded-xl p-1.5 ${
+        isDragging
+          ? 'z-[40] cursor-grabbing opacity-95 scale-[1.06] drop-shadow-xl'
+          : 'z-[5] cursor-default transition-[left,top,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95'
+      }`}
     >
-      <div className="transition-transform group-hover:scale-105">{icon}</div>
+      <div className={isDragging ? '' : 'transition-transform group-hover:scale-105'}>
+        {icon}
+      </div>
       <span
         className={`rounded px-1.5 py-0.5 text-[11.5px] font-medium leading-tight max-w-full truncate ${
           isDark ? 'text-white' : 'text-slate-900 bg-white/45 backdrop-blur-sm'

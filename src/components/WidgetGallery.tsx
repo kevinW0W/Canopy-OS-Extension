@@ -65,16 +65,20 @@ export function WidgetGallery({
 
   return (
     <div
-      className={`fixed inset-0 z-[1150] flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px] ${
-        exiting ? 'animate-os-backdrop-out' : 'animate-os-backdrop-in'
-      }`}
+      className="fixed inset-0 z-[1150] flex items-center justify-center p-4"
       onMouseDown={onClose}
     >
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 bg-black/25 backdrop-blur-[2px] ${
+          exiting ? 'animate-os-backdrop-out' : 'animate-os-backdrop-in'
+        }`}
+      />
       <div
         role="dialog"
         aria-label="Widget Gallery"
         onMouseDown={(e) => e.stopPropagation()}
-        className={`os-glass-popover flex max-h-[82vh] w-full max-w-[660px] flex-col overflow-hidden rounded-2xl text-[var(--os-text)] ${
+        className={`os-glass-popover relative z-10 flex max-h-[82vh] w-full max-w-[660px] flex-col overflow-hidden rounded-2xl text-[var(--os-text)] ${
           exiting ? 'animate-os-modal-out' : 'animate-os-modal-in'
         }`}
       >

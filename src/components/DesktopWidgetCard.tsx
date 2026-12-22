@@ -34,6 +34,10 @@ import {
   getWmoLabel,
   searchCityLocation,
 } from '../lib/location';
+import {
+  SearchSuggestion,
+  fetchSearchSuggestions,
+} from '../lib/searchSuggest';
 import { safeUrl } from '../lib/storage';
 import {
   BookmarkItem,
@@ -53,6 +57,14 @@ interface WidgetCardProps {
   tasks: TaskItem[];
   bookmarks: BookmarkItem[];
   onMove: (id: string, x: number, y: number) => void;
+  onDragPreview?: (
+    id: string,
+    x: number,
+    y: number,
+    originX: number,
+    originY: number
+  ) => { x: number; y: number } | void;
+  onDragCancel?: () => void;
   onUpdateWidget: (id: string, patch: Partial<DesktopWidget>) => void;
   onRemoveWidget: (id: string) => void;
   onAddTask: (text: string) => void;
@@ -60,6 +72,7 @@ interface WidgetCardProps {
   onDeleteTask: (id: string) => void;
   onAddBookmark: (title: string, url: string) => void;
   onDeleteBookmark: (id: string) => void;
+  onOpenUrl?: (url: string) => void;
   onApplyLocation?: (loc: {
     city: string;
     latitude: number;
@@ -71,7 +84,7 @@ interface WidgetCardProps {
 const SIZE_DIMENSIONS: Record<WidgetSize, { width: number; minHeight: number }> = {
   sm: { width: 196, minHeight: 158 },
   md: { width: 244, minHeight: 164 },
-  lg: { width: 320, minHeight: 196 },
+  lg: { width: 320, minHeight: 164 },
 };
 
 const GRID_STEP = 16;
@@ -86,6 +99,8 @@ export function DesktopWidgetCard({
   tasks,
   bookmarks,
   onMove,
+  onDragPreview,
+  onDragCancel,
   onUpdateWidget,
   onRemoveWidget,
   onAddTask,
@@ -93,16 +108,21 @@ export function DesktopWidgetCard({
   onDeleteTask,
   onAddBookmark,
   onDeleteBookmark,
+  onOpenUrl,
   onApplyLocation,
 }: WidgetCardProps) {
+  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
     originX: number;
     originY: number;
+    lastX: number;
+    lastY: number;
   } | null>(null);
 
   const dims = SIZE_DIMENSIONS[widget.size];
+  const isDragging = dragPos !== null;
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -113,29 +133,66 @@ export function DesktopWidgetCard({
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDragPos({ x: widget.x, y: widget.y });
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
       originX: widget.x,
       originY: widget.y,
+      lastX: widget.x,
+      lastY: widget.y,
     };
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
-    let nextX = d.originX + (e.clientX - d.startX);
-    let nextY = d.originY + (e.clientY - d.startY);
-    if (snapToGrid) {
-      nextX = Math.round(nextX / GRID_STEP) * GRID_STEP;
-      nextY = Math.round(nextY / GRID_STEP) * GRID_STEP;
-    }
-    nextX = Math.max(12, Math.min(window.innerWidth - dims.width - 12, nextX));
-    nextY = Math.max(38, Math.min(window.innerHeight - 160, nextY));
-    onMove(widget.id, nextX, nextY);
+    const rawX = Math.max(
+      12,
+      Math.min(
+        Math.max(12, window.innerWidth - dims.width - 12),
+        d.originX + (e.clientX - d.startX)
+      )
+    );
+    const rawY = Math.max(
+      38,
+      Math.min(
+        Math.max(38, window.innerHeight - dims.minHeight - 84),
+        d.originY + (e.clientY - d.startY)
+      )
+    );
+    const snapped = onDragPreview
+      ? onDragPreview(widget.id, rawX, rawY, d.originX, d.originY)
+      : undefined;
+    let nextX = snapped ? snapped.x : snapToGrid ? Math.round(rawX / GRID_STEP) * GRID_STEP : rawX;
+    let nextY = snapped ? snapped.y : snapToGrid ? Math.round(rawY / GRID_STEP) * GRID_STEP : rawY;
+    nextX = Math.max(12, Math.min(Math.max(12, window.innerWidth - dims.width - 12), nextX));
+    nextY = Math.max(38, Math.min(Math.max(38, window.innerHeight - dims.minHeight - 84), nextY));
+    d.lastX = nextX;
+    d.lastY = nextY;
+    setDragPos({ x: nextX, y: nextY });
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (d) {
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      const moved = d.lastX !== d.originX || d.lastY !== d.originY;
+      dragRef.current = null;
+      setDragPos(null);
+      if (moved) {
+        onMove(widget.id, d.lastX, d.lastY);
+      } else {
+        onDragCancel?.();
+      }
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent) => {
     if (dragRef.current) {
       try {
         (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
@@ -143,6 +200,8 @@ export function DesktopWidgetCard({
         // ignore
       }
       dragRef.current = null;
+      setDragPos(null);
+      onDragCancel?.();
     }
   };
 
@@ -154,20 +213,23 @@ export function DesktopWidgetCard({
 
   return (
     <div
+      data-widget-id={widget.id}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       style={{
-        left: widget.x,
-        top: widget.y,
+        left: dragPos ? dragPos.x : widget.x,
+        top: dragPos ? dragPos.y : widget.y,
         width: dims.width,
         minHeight: dims.minHeight,
       }}
-      className={`os-glass-widget animate-os-widget absolute rounded-[20px] p-4 text-[var(--os-text)] transition-shadow ${
-        isEditing
-          ? 'cursor-grab active:cursor-grabbing ring-2 ring-[var(--os-accent)]/70'
-          : ''
+      className={`os-glass-widget animate-os-widget absolute rounded-[20px] p-4 text-[var(--os-text)] ${
+        isDragging
+          ? 'z-40 cursor-grabbing ring-2 ring-[var(--os-accent)] shadow-2xl scale-[1.02] opacity-95'
+          : isEditing
+          ? 'z-20 cursor-grab active:cursor-grabbing ring-2 ring-[var(--os-accent)]/70 transition-[left,top,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
+          : 'focus-within:z-30 transition-[left,top,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
       }`}
     >
       {/* Edit controls */}
@@ -249,13 +311,14 @@ export function DesktopWidgetCard({
           bookmarks={bookmarks}
           onAdd={onAddBookmark}
           onDelete={onDeleteBookmark}
+          onOpenUrl={onOpenUrl}
         />
       )}
 
       {widget.type === 'ambient' && <AmbientSoundWidget />}
 
       {widget.type === 'search' && (
-        <SearchBarWidget searchEngine={searchEngine} />
+        <SearchBarWidget searchEngine={searchEngine} onOpenUrl={onOpenUrl} />
       )}
     </div>
   );
@@ -285,7 +348,7 @@ function ClockWidget({
   const hoursAngle = ((now.getHours() % 12) + now.getMinutes() / 60) * 30;
 
   const formattedTime = now.toLocaleTimeString(undefined, {
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
     second: showSeconds ? '2-digit' : undefined,
     hour12: !use24HourClock,
@@ -926,10 +989,12 @@ function BookmarksWidget({
   bookmarks,
   onAdd,
   onDelete,
+  onOpenUrl,
 }: {
   bookmarks: BookmarkItem[];
   onAdd: (title: string, url: string) => void;
   onDelete: (id: string) => void;
+  onOpenUrl?: (url: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
@@ -993,6 +1058,12 @@ function BookmarksWidget({
                 href={safeUrl(bm.url)}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (onOpenUrl && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                    e.preventDefault();
+                    onOpenUrl(safeUrl(bm.url));
+                  }
+                }}
                 className="flex min-w-0 flex-1 items-center gap-1.5 hover:text-[var(--os-accent)]"
               >
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-white/90 shadow-sm ring-1 ring-black/5">
@@ -1091,50 +1162,212 @@ function AmbientSoundWidget() {
 }
 
 /* ---------------- WEB SEARCH ---------------- */
-function SearchBarWidget({ searchEngine }: { searchEngine: SearchEngine }) {
+function renderHighlightedSuggestion(suggestion: string, query: string) {
+  const q = query.trim();
+  if (!q) return <span>{suggestion}</span>;
+  const lowerS = suggestion.toLowerCase();
+  const lowerQ = q.toLowerCase();
+  if (lowerS.startsWith(lowerQ)) {
+    return (
+      <>
+        <span>{suggestion.slice(0, q.length)}</span>
+        <span className="font-semibold">{suggestion.slice(q.length)}</span>
+      </>
+    );
+  }
+  return <span className="font-semibold">{suggestion}</span>;
+}
+
+function SearchBarWidget({
+  searchEngine,
+  onOpenUrl,
+}: {
+  searchEngine: SearchEngine;
+  onOpenUrl?: (url: string) => void;
+}) {
   const [query, setQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const engine = SEARCH_ENGINE_URLS[searchEngine] ?? SEARCH_ENGINE_URLS.google;
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const trimmed = query.trim();
+
+  useEffect(() => {
+    if (!trimmed) {
+      setSuggestions([]);
+      setActiveIndex(0);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await fetchSearchSuggestions(trimmed, controller.signal);
+        if (!controller.signal.aborted) {
+          setSuggestions(list);
+          setActiveIndex(0);
+        }
+      } catch {
+        // ignore aborted or network errors
+      }
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [trimmed]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [isOpen]);
+
+  const rows = useMemo<Array<{ text: string; subtitle?: string; isPrimary?: boolean }>>(() => {
+    if (!trimmed) return [];
+    return [
+      { text: trimmed, subtitle: `${engine.label} Search`, isPrimary: true },
+      ...suggestions,
+    ];
+  }, [trimmed, suggestions, engine.label]);
+
+  const runSearch = (term: string) => {
+    const q = term.trim();
+    if (!q) return;
+    const url = engine.url(q);
+    if (onOpenUrl) {
+      onOpenUrl(url);
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+    setQuery('');
+    setSuggestions([]);
+    setIsOpen(false);
+    setActiveIndex(0);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const q = query.trim();
-    if (!q) return;
-    window.open(engine.url(q), '_blank', 'noopener,noreferrer');
-    setQuery('');
+    const picked = isOpen && rows[activeIndex] ? rows[activeIndex].text : trimmed;
+    runSearch(picked);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!rows.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setIsOpen(true);
+      setActiveIndex((prev) => (prev + 1) % rows.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setIsOpen(true);
+      setActiveIndex((prev) => (prev - 1 + rows.length) % rows.length);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setIsOpen(false);
+    }
+  };
+
+  const showDropdown = isOpen && rows.length > 0;
+
   return (
-    <div className="flex h-full flex-col justify-center gap-3">
+    <div ref={containerRef} className="relative flex h-full flex-col justify-center gap-3">
       <div className="flex items-center justify-between gap-2">
         <span className="font-display text-[13px] font-semibold">Search</span>
         <span className="text-[11px] font-medium text-[var(--os-text-muted)]">
           {engine.label}
         </span>
       </div>
-      <form
-        onSubmit={handleSubmit}
-        className="flex items-center gap-2 rounded-xl border border-[var(--os-divider)] bg-black/5 px-3 py-2.5 dark:bg-white/8"
-      >
-        <Search size={15} className="shrink-0 text-[var(--os-text-muted)]" />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={`Search ${engine.label}…`}
-          aria-label={`Search ${engine.label}`}
-          className="w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[var(--os-text-muted)]"
-        />
-        {query && (
-          <button
-            type="button"
-            aria-label="Clear search"
-            onClick={() => setQuery('')}
-            className="text-[var(--os-text-muted)] hover:text-[var(--os-text)]"
+      <div className="relative">
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 rounded-xl border border-[var(--os-divider)] bg-black/5 px-3 py-2.5 dark:bg-white/8"
+        >
+          <Search size={15} className="shrink-0 text-[var(--os-text-muted)]" />
+          <input
+            type="text"
+            value={query}
+            autoComplete="off"
+            spellCheck={false}
+            onFocus={() => setIsOpen(true)}
+            onKeyDown={handleKeyDown}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setIsOpen(true);
+              setActiveIndex(0);
+            }}
+            placeholder={`Search ${engine.label}…`}
+            aria-label={`Search ${engine.label}`}
+            aria-expanded={showDropdown}
+            className="w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[var(--os-text-muted)]"
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery('');
+                setSuggestions([]);
+                setActiveIndex(0);
+              }}
+              className="text-[var(--os-text-muted)] hover:text-[var(--os-text)]"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </form>
+
+        {showDropdown && (
+          <div
+            role="listbox"
+            className="absolute right-0 left-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl border border-[var(--os-divider)] bg-white/95 py-1.5 shadow-2xl dark:bg-[#1e2430]/95"
           >
-            <X size={13} />
-          </button>
+            {rows.map((row, idx) => {
+              const isActive = idx === activeIndex;
+              return (
+                <button
+                  key={`${row.isPrimary ? 'p' : 's'}-${row.text}`}
+                  type="button"
+                  role="option"
+                  aria-selected={isActive}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => runSearch(row.text)}
+                  className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] transition-colors ${
+                    isActive
+                      ? 'bg-black/8 text-[var(--os-text)] dark:bg-white/12'
+                      : 'text-[var(--os-text)] hover:bg-black/5 dark:hover:bg-white/8'
+                  }`}
+                >
+                  <Search
+                    size={13.5}
+                    className="shrink-0 text-[var(--os-text-muted)]"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    {row.isPrimary
+                      ? row.text
+                      : renderHighlightedSuggestion(row.text, trimmed)}
+                    {row.subtitle && (
+                      <span className="font-normal text-[var(--os-text-muted)]">
+                        {' '}
+                        - {row.subtitle}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         )}
-      </form>
+      </div>
       <p className="text-[11px] text-[var(--os-text-muted)]">
         Press Enter to open results in a new tab.
       </p>

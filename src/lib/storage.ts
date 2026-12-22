@@ -42,6 +42,10 @@ function mergeWithInitial(raw: Partial<DesktopState> | null | undefined): Deskto
       ...INITIAL_STATE.settings,
       ...(raw.settings ?? {}),
     },
+    desktopIconPositions:
+      raw.desktopIconPositions && typeof raw.desktopIconPositions === 'object'
+        ? raw.desktopIconPositions
+        : INITIAL_STATE.desktopIconPositions,
     hasSeenWelcomeHint: Boolean(raw.hasSeenWelcomeHint),
   };
 }

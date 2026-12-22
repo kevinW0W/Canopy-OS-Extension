@@ -27,6 +27,14 @@ export interface InstalledWebApp {
   installedAt: string;
 }
 
+export interface BrowserTabSeed {
+  id: string;
+  history: string[];
+  historyIndex: number;
+  customTitle?: string;
+  pinned?: boolean;
+}
+
 export interface DesktopWindow {
   id: string;
   appId: BuiltInAppId | `webapp:${string}`;
@@ -40,6 +48,7 @@ export interface DesktopWindow {
   zIndex: number;
   isMinimized: boolean;
   isMaximized: boolean;
+  isFullScreen?: boolean;
   animState?: 'opening' | 'closing' | 'minimizing' | 'restoring';
   prevBounds?: { x: number; y: number; width: number; height: number };
   payload?: {
@@ -48,6 +57,7 @@ export interface DesktopWindow {
     webAppId?: string;
     settingsTab?: string;
     finderSection?: string;
+    initialTabs?: BrowserTabSeed[];
   };
 }
 
@@ -135,6 +145,7 @@ export interface DesktopSettings {
   locationCity?: string;
   locationLat?: number;
   locationLon?: number;
+  ignoreIframeHeaders?: boolean;
 }
 
 export interface DesktopState {
@@ -146,5 +157,9 @@ export interface DesktopState {
   tasks: TaskItem[];
   bookmarks: BookmarkItem[];
   settings: DesktopSettings;
+  desktopIconPositions?: Record<string, { x: number; y: number }>;
+  startPageAppOrder?: string[];
+  dockBuiltInOrder?: string[];
+  dockWebAppOrder?: string[];
   hasSeenWelcomeHint: boolean;
 }

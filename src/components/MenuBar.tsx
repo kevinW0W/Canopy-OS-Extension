@@ -7,7 +7,8 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { ambientAudio } from '../lib/audio';
-import { BuiltInAppId, DesktopSettings, DesktopTheme } from '../types';
+import { BuiltInAppId, DesktopSettings, DesktopTheme, TaskItem } from '../types';
+import { CalendarPopover } from './CalendarPopover';
 import { ControlCenter } from './ControlCenter';
 
 interface MenuBarProps {
@@ -34,9 +35,13 @@ interface MenuBarProps {
   onArrangeWindows: (mode: 'cascade' | 'tile' | 'snapLeft' | 'snapRight' | 'minimizeAll' | 'closeAll') => void;
   onOpenWidgetGallery: () => void;
   onResetDesktop: () => void;
+  tasks: TaskItem[];
+  onAddTask: (text: string) => void;
+  onToggleTask: (id: string) => void;
+  onDeleteTask: (id: string) => void;
 }
 
-type OpenMenu = 'canopy' | 'file' | 'view' | 'window' | 'control' | null;
+type OpenMenu = 'canopy' | 'file' | 'view' | 'window' | 'control' | 'calendar' | null;
 
 export function MenuBar({
   activeWindowTitle,
@@ -57,6 +62,10 @@ export function MenuBar({
   onArrangeWindows,
   onOpenWidgetGallery,
   onResetDesktop,
+  tasks,
+  onAddTask,
+  onToggleTask,
+  onDeleteTask,
 }: MenuBarProps) {
   const [ambientPlaying, setAmbientPlaying] = useState(() => ambientAudio.isPlaying());
 
@@ -407,14 +416,33 @@ export function MenuBar({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => toggleMenu('control')}
-          className="font-mono-num flex h-6 items-center gap-1.5 rounded px-2 text-[12px] whitespace-nowrap shrink-0 hover:bg-black/8 dark:hover:bg-white/12 transition-colors"
-        >
-          <span className="hidden sm:inline">{dateLabel}</span>
-          <span>{timeLabel}</span>
-        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => toggleMenu('calendar')}
+            aria-label="Open calendar"
+            aria-expanded={openMenu === 'calendar'}
+            className={`font-mono-num flex h-6 items-center gap-1.5 rounded px-2 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
+              openMenu === 'calendar'
+                ? 'bg-black/10 dark:bg-white/15'
+                : 'hover:bg-black/8 dark:hover:bg-white/12'
+            }`}
+          >
+            <span className="hidden sm:inline">{dateLabel}</span>
+            <span>{timeLabel}</span>
+          </button>
+
+          {openMenu === 'calendar' && (
+            <CalendarPopover
+              use24HourClock={settings.use24HourClock}
+              accentColor={effectiveAccent}
+              tasks={tasks}
+              onAddTask={onAddTask}
+              onToggleTask={onToggleTask}
+              onDeleteTask={onDeleteTask}
+            />
+          )}
+        </div>
       </div>
     </header>
   );

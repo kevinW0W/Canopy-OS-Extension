@@ -49,7 +49,26 @@ const MANIFEST_JSON = {
   chrome_url_overrides: {
     newtab: 'index.html',
   },
-  permissions: ['storage', 'geolocation'],
+  permissions: ['storage', 'geolocation', 'declarativeNetRequest'],
+  host_permissions: ['https://suggestqueries.google.com/*', '<all_urls>'],
+  declarative_net_request: {
+    rule_resources: [
+      {
+        id: 'ignore_iframe_headers',
+        enabled: true,
+        path: 'rules.json',
+      },
+    ],
+  },
+  content_scripts: [
+    {
+      matches: ['http://*/*', 'https://*/*'],
+      js: ['safari-links.js'],
+      run_at: 'document_start',
+      all_frames: true,
+      world: 'MAIN',
+    },
+  ],
   icons: {
     '16': 'icon.svg',
     '48': 'icon.svg',
@@ -534,6 +553,20 @@ export function SettingsApp({
                   <Download size={13} />
                   Download Manifest
                 </button>
+              </div>
+
+              <div className="border-t border-[var(--os-divider)] pt-3">
+                <SettingToggle
+                  title="Ignore Iframe Blocking (Embedded Sites)"
+                  description="Removes X-Frame-Options and CSP frame restrictions on embedded iframes when running as a Chrome extension. Some logins still require Pop Out."
+                  checked={settings.ignoreIframeHeaders ?? true}
+                  accent={effectiveAccent}
+                  onChange={() =>
+                    onUpdateSettings({
+                      ignoreIframeHeaders: !(settings.ignoreIframeHeaders ?? true),
+                    })
+                  }
+                />
               </div>
 
               <div className="border-t border-[var(--os-divider)] pt-3">

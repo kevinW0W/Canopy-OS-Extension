@@ -301,7 +301,7 @@ export function TerminalApp({
       }
 
       case 'apps': {
-        const sys = BUILT_IN_APPS.filter((a) => a.id !== 'browser').map((a) => `  ${a.name}`);
+        const sys = BUILT_IN_APPS.map((a) => `  ${a.name}`);
         const web = state.installedApps.map((a) => `  ${a.name} (${a.category})`);
         push('out', ['System:', ...sys, '', 'Web Apps:', ...(web.length ? web : ['  (none)'])].join('\n'));
         return;
@@ -314,7 +314,7 @@ export function TerminalApp({
         }
         const q = arg.toLowerCase();
         const sys = BUILT_IN_APPS.find(
-          (a) => a.id !== 'browser' && (a.id.toLowerCase().includes(q) || a.name.toLowerCase().includes(q))
+          (a) => a.id.toLowerCase().includes(q) || a.name.toLowerCase().includes(q)
         );
         if (sys) {
           onLaunchBuiltIn(sys.id);
@@ -495,7 +495,7 @@ function NeofetchCard({
   const isExt = isExtensionContext();
   const effectiveAccent = state.settings.accentOverride || activeTheme.accentColor;
   const openTasks = state.tasks.filter((t) => !t.done).length;
-  const sysApps = BUILT_IN_APPS.filter((a) => a.id !== 'browser').length;
+  const sysApps = BUILT_IN_APPS.length;
   const dpr = window.devicePixelRatio ? `${window.devicePixelRatio.toFixed(window.devicePixelRatio % 1 === 0 ? 0 : 1)}x` : '1x';
   const heap = getHeapSummary();
   const cores = navigator.hardwareConcurrency;

@@ -225,12 +225,12 @@ export function ThemeStoreApp({
                     >
                       {/* Mini desktop preview window inside thumbnail */}
                       <div
-                        className="absolute right-4 bottom-4 left-4 h-14 rounded-lg border backdrop-blur-md p-2 flex items-start justify-between"
+                        className="absolute right-4 bottom-4 left-4 h-14 rounded-lg border p-2 flex items-start justify-between"
                         style={{
                           background:
                             theme.mode === 'dark'
-                              ? 'rgba(18,22,30,0.68)'
-                              : 'rgba(255,255,255,0.74)',
+                              ? 'rgba(18,22,30,0.82)'
+                              : 'rgba(255,255,255,0.86)',
                           borderColor:
                             theme.mode === 'dark'
                               ? 'rgba(255,255,255,0.16)'
@@ -311,11 +311,11 @@ export function ThemeStoreApp({
               style={wallpaperCss(wallpaper)}
             >
               <div
-                className="absolute inset-x-8 bottom-4 h-16 border p-3 backdrop-blur-md"
+                className="absolute inset-x-8 bottom-4 h-16 border p-3"
                 style={{
                   borderRadius: windowRadius,
                   background:
-                    mode === 'dark' ? 'rgba(20,24,32,0.74)' : 'rgba(255,255,255,0.78)',
+                    mode === 'dark' ? 'rgba(20,24,32,0.84)' : 'rgba(255,255,255,0.88)',
                   borderColor:
                     mode === 'dark'
                       ? 'rgba(255,255,255,0.16)'

@@ -67,8 +67,36 @@ export function BuiltInAppIcon({
       icon: <Settings size={iconSize} strokeWidth={1.9} className="text-white" />,
     },
     browser: {
-      bg: 'linear-gradient(155deg, #38bdf8 0%, #0284c7 100%)',
-      icon: <Compass size={iconSize} strokeWidth={1.9} className="text-white" />,
+      bg: 'linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%)',
+      icon: (
+        <svg
+          width={Math.round(size * 0.82)}
+          height={Math.round(size * 0.82)}
+          viewBox="0 0 64 64"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="safariDial" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#38bdf8" />
+              <stop offset="55%" stopColor="#2563eb" />
+              <stop offset="100%" stopColor="#1d4ed8" />
+            </linearGradient>
+          </defs>
+          <circle cx="32" cy="32" r="28" fill="url(#safariDial)" />
+          <circle
+            cx="32"
+            cy="32"
+            r="24.5"
+            fill="none"
+            stroke="rgba(255,255,255,0.45)"
+            strokeWidth="1"
+            strokeDasharray="1.5 3.6"
+          />
+          <polygon points="45,19 35.5,35.5 28.5,28.5" fill="#ef4444" />
+          <polygon points="19,45 28.5,28.5 35.5,35.5" fill="#ffffff" />
+          <circle cx="32" cy="32" r="2.2" fill="#e2e8f0" />
+        </svg>
+      ),
     },
   };
 
@@ -169,12 +197,38 @@ export function SiteFavicon({
     <img
       src={activeSrc}
       alt={alt}
+      draggable={false}
+      onDragStart={(e) => e.preventDefault()}
       referrerPolicy="no-referrer"
       onError={() => setCandidateIdx((i) => i + 1)}
       style={{ width: size, height: size }}
-      className={`shrink-0 rounded-[4px] object-contain ${className}`}
+      className={`pointer-events-none shrink-0 rounded-[4px] object-contain select-none ${className}`}
     />
   );
+}
+
+const DARK_FULL_BLEED_HOSTS = new Set([
+  'linear.app',
+  'x.com',
+  'twitter.com',
+]);
+
+const PADDED_ICON_HOSTS = new Set([
+  'github.com',
+  'figma.com',
+  'youtube.com',
+  'spotify.com',
+  'open.spotify.com',
+]);
+
+function getNormalizedHost(url?: string): string {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url.startsWith('http') ? url : `https://${url}`);
+    return parsed.hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
 }
 
 export function WebAppIcon({
@@ -219,7 +273,11 @@ export function WebAppIcon({
 
   const iconSize = Math.round(size * 0.48);
   const radius = Math.round(size * 0.24);
-  const imgSize = Math.round(size * 0.64);
+  const host = getNormalizedHost(app.url);
+  const darkFullBleed = !isDataUri && DARK_FULL_BLEED_HOSTS.has(host);
+  const padded = isDataUri || PADDED_ICON_HOSTS.has(host);
+  const fullBleed = !padded;
+  const imgSize = Math.round(size * (isDataUri ? 0.84 : 0.82));
   const showImage = Boolean(activeSrc && !failed && (isDataUri || loaded));
 
   return (
@@ -229,10 +287,14 @@ export function WebAppIcon({
         height: size,
         borderRadius: radius,
         background: showImage
-          ? 'linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(241,245,249,0.96) 100%)'
+          ? darkFullBleed
+            ? '#111216'
+            : '#ffffff'
           : app.iconBg,
         boxShadow: showImage
-          ? 'inset 0 1px 0 rgba(255,255,255,0.9), 0 0 0 1px rgba(15,23,42,0.08), 0 6px 16px -4px rgba(0,0,0,0.28)'
+          ? darkFullBleed
+            ? 'inset 0 1px 0 rgba(255,255,255,0.14), 0 6px 16px -4px rgba(0,0,0,0.34)'
+            : '0 0 0 0.5px rgba(15,23,42,0.08), 0 6px 16px -4px rgba(0,0,0,0.28)'
           : 'inset 0 1px 0 rgba(255,255,255,0.34), 0 6px 16px -4px rgba(0,0,0,0.3)',
       }}
       className={`relative flex shrink-0 items-center justify-center overflow-hidden transition-colors duration-150 ${className}`}
@@ -245,6 +307,8 @@ export function WebAppIcon({
             key={activeSrc}
             src={activeSrc}
             alt={app.name}
+            draggable={false}
+            onDragStart={(e) => e.preventDefault()}
             referrerPolicy={isDataUri ? undefined : 'no-referrer'}
             onLoad={() => setLoaded(true)}
             onError={() => {
@@ -255,9 +319,17 @@ export function WebAppIcon({
                 setFailed(true);
               }
             }}
-            style={{ width: imgSize, height: imgSize }}
-            className={`rounded-[20%] object-contain ${
-              showImage ? 'opacity-100' : 'opacity-0 absolute pointer-events-none'
+            style={
+              fullBleed
+                ? {
+                    width: '100%',
+                    height: '100%',
+                    transform: darkFullBleed ? 'scale(1.08)' : undefined,
+                  }
+                : { width: imgSize, height: imgSize }
+            }
+            className={`pointer-events-none select-none ${fullBleed ? 'object-cover' : 'object-contain'} ${
+              showImage ? 'opacity-100' : 'opacity-0 absolute'
             }`}
           />
         </>

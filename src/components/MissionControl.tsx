@@ -66,14 +66,20 @@ export function MissionControl({
       role="dialog"
       aria-label="Mission Control"
       onMouseDown={onClose}
-      className={`fixed inset-0 z-[1180] flex flex-col bg-slate-950/55 backdrop-blur-xl text-white ${
-        exiting ? 'animate-os-backdrop-out' : 'animate-os-backdrop-in'
-      }`}
+      className="fixed inset-0 z-[1180] flex flex-col text-white"
     >
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 -z-10 bg-slate-950/55 backdrop-blur-xl ${
+          exiting ? 'animate-os-backdrop-out' : 'animate-os-backdrop-in'
+        }`}
+      />
       {/* Spaces / Theme Strip across the top */}
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex flex-col items-center border-b border-white/10 bg-black/25 px-6 pt-10 pb-5"
+        className={`flex flex-col items-center border-b border-white/10 bg-black/25 px-6 pt-10 pb-5 ${
+          exiting ? 'animate-os-backdrop-out' : 'animate-os-backdrop-in'
+        }`}
       >
         <div className="mb-3 flex w-full max-w-5xl items-center justify-between">
           <span className="font-display text-[13px] font-semibold text-white/90">
@@ -116,7 +122,11 @@ export function MissionControl({
       </div>
 
       {/* Open windows Exposé grid */}
-      <div className="os-scroll flex flex-1 flex-col items-center justify-center overflow-y-auto px-8 py-10">
+      <div
+        className={`os-scroll flex flex-1 flex-col items-center justify-center overflow-y-auto px-8 py-10 ${
+          exiting ? 'animate-os-backdrop-out' : 'animate-os-backdrop-in'
+        }`}
+      >
         {windows.length === 0 ? (
           <div
             onMouseDown={(e) => e.stopPropagation()}
@@ -173,7 +183,7 @@ export function MissionControl({
                       onFocusWindow(win.id);
                       onClose();
                     }}
-                    className="flex h-44 w-full flex-col items-center justify-center gap-3 rounded-2xl border border-white/20 bg-white/10 p-5 shadow-2xl backdrop-blur-md transition-all duration-150 group-hover:scale-[1.03] group-hover:border-white/45 group-hover:bg-white/15"
+                    className="flex h-44 w-full flex-col items-center justify-center gap-3 rounded-2xl border border-white/20 bg-white/12 p-5 shadow-2xl transition-all duration-150 group-hover:scale-[1.03] group-hover:border-white/45 group-hover:bg-white/18"
                   >
                     {webApp ? (
                       <WebAppIcon app={webApp} size={56} />
